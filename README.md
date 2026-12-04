@@ -6,7 +6,7 @@ Alfredo Cioffi, Lorenzo Distefano, Anna Mauri, Alice Patel, Chiara Rinaldi).
 **Live app:** https://fm-preservation-bl.streamlit.app  
 **Source code:** https://github.com/LoDi04/FM-APP
 
-The app backtests the portfolio described in our prospectus: six US-listed ETFs for a US client aged 50–55 who wants
+The app backtests the portfolio described in our prospectus: six US-listed ETFs for a US client aged 55 who wants
 to preserve USD 5 million for the next generation over 10–15 years.
 
 | ETF | Role | Chhabra bucket | Weight |

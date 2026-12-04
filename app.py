@@ -122,7 +122,7 @@ is_default = all(st.session_state[k] == v for k, v in DEFAULTS.items())
 
 # ---- Header -------------------------------------------------------------------------------------
 st.title('Preservation portfolio: backtest against the 60/40 and the S&P 500')
-st.write('A low-beta portfolio of six US-listed ETFs for a US client aged 50-55 who wants to preserve '
+st.write('A low-beta portfolio of six US-listed ETFs for a US client aged 55 who wants to preserve '
          'USD 5 million for the next generation over 10-15 years. Change the assumptions on the left '
          'to see how the performance and the comparison with the benchmarks change.')
 
