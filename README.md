@@ -25,7 +25,8 @@ Benchmarks: 60/40 IVV/AGG (rebalanced every January) and the S&P 500 (IVV).
 - the weights of QQQ, STIP and IAU (core equity takes the rest, split 40/30/30 between USMV, SCHD and VIG);
 - the rebalancing frequency: annual (as in the prospectus), quarterly, monthly or never;
 - the transaction cost per trade (0–50 bp);
-- the first year of the backtest (2012–2022; the end is always 30 Oct 2026).
+- the first year of the backtest (2012–2022; the end is always 30 Oct 2026);
+- the amount invested (USD 1–5 million), which changes only the dollar values (see below).
 
 Four ready-made scenarios (the prospectus portfolio, no speculative part, more defensive, more growth) can be applied
 from the sidebar, and one button resets everything to the prospectus settings.
@@ -39,9 +40,27 @@ For each choice the app shows:
 - the performance measures of the prospectus: annualized average return, CAGR, volatility, Sharpe ratio, maximum
   drawdown, beta (not annualized), alpha with t-statistic and p-values, tracking error, information ratio and appraisal
   ratio, with a short explanation of each;
-- whether the chosen mix stays within Chhabra's (2005) conservative ranges.
+- whether the chosen mix stays within Chhabra's (2005) conservative ranges;
+- the investment in dollars: final value, gain, gain after inflation, trading costs and fund fees.
 
 With the default settings the numbers match the prospectus and the notebook.
+
+## The investment in dollars
+
+The section converts the same backtest into dollars for the amount chosen in the sidebar (default USD 5 million, the
+client's net worth). It shows the final value of the strategy, the 60/40, the S&P 500 and T-bills, the gain, the value
+needed to keep up with inflation (amount invested × the rise in CPI) and the gain after inflation.
+
+- **Percentages do not depend on the amount**: the weights are fixed, so only the dollar values scale.
+- **Trading costs** are the dollars paid on the initial purchase and at every rebalancing, from the same turnover and
+  cost per trade as the backtest.
+- **Fund fees** are the expense ratios in Table 1 of the prospectus (IVV and AGG: 0.03%), applied each day to the value
+  of each position. They are already deducted in the adjusted ETF prices, so they are shown only as a breakdown and
+  are **not subtracted a second time**.
+- Taxes are not included. This is a historical simulation, not a forecast.
+
+This section is computed by `engine.dollar_view`, a new function; the notebook's functions are unchanged, and every
+number shown before the section was added is identical (tested on synthetic prices).
 
 ## Consistency with the notebook
 

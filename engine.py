@@ -1,10 +1,10 @@
 """Backtest engine and performance measures for the Preservation portfolio app.
 
-The functions are taken from the group's notebook (backtest_section_v4.ipynb) so that the app
-and the prospectus use the same calculations. Two changes only, neither of which alters the
-results with the notebook's settings:
+The functions are taken from the group's notebook so that the app and the prospectus use the same
+calculations. Two changes only, neither of which alters the results with the notebook's settings:
   * the returns and the first day are passed as arguments instead of being global variables;
   * `backtest` accepts a rebalancing frequency (the notebook rebalances once a year, in January).
+`dollar_view` is an addition for the app only: it converts the same backtest into dollar values.
 """
 import time
 
@@ -211,6 +211,47 @@ def real_returns(cum, cpi):
     infl = (cpi[c1] / cpi[c0]) ** (12 / months) - 1
     nominal = cum.iloc[-1] ** (252 / (len(cum) - 1)) - 1          # = cagr of the daily returns
     return pd.DataFrame({'Nominal CAGR': nominal, 'Inflation': infl, 'Real CAGR': (1 + nominal) / (1 + infl) - 1}), (c0, c1)
+
+
+# ---- Dollar values (app only; not part of the notebook) ------------------------------------------
+# Expense ratios from Table 1 of the prospectus (issuers' fund pages, 2026); IVV and AGG for the benchmarks.
+EXPENSE_RATIOS = {'USMV': 0.0015, 'SCHD': 0.0006, 'VIG': 0.0004, 'QQQ': 0.0018, 'STIP': 0.0003, 'IAU': 0.0025,
+                  'IVV': 0.0003, 'AGG': 0.0003}
+
+
+def dollar_view(prices, rf_monthly, cpi, target, amount, cost=COST, frequency='annual', start_year=2012):
+    '''Dollar values of an investment of `amount` at the first close of start_year, with the same backtest as run():
+    final value, gain, the value needed to keep up with inflation, trading costs paid and fund fees.
+    Fund fees (expense ratios) are already deducted in the adjusted ETF prices, so they are only measured here
+    (expense ratio / 252 x value of each position at the previous close), never subtracted a second time.
+    Returns a DataFrame (rows = items, columns = portfolios and T-bills) and the CPI ratio and months used.'''
+    px = prices.loc[str(start_year):]
+    rets = px.pct_change().dropna()
+    day0, last = px.index[0], px.index[-1]
+    c0, c1 = cpi.loc[:day0].index[-1], cpi.loc[:last].index[-1]       # same CPI months as real_returns()
+    price_ratio = cpi[c1] / cpi[c0]
+    out = {}
+    for name, (w, freq) in {'Strategy': (target, frequency), '60/40': (BENCHMARK, 'annual'),
+                            'S&P 500': (SP500, 'annual')}.items():
+        r, weights, _ = backtest(w, rets, cost, freq)
+        value = amount * growth(r['net'], day0)                     # value at each close, in USD
+        prev = value.shift(1).iloc[1:]                              # value at the previous close, for each day
+        w_prev = weights.shift(1)
+        w_prev.iloc[0] = [w[t] for t in weights.columns]            # day 1 starts from the target weights
+        er = pd.Series({t: EXPENSE_RATIOS[t] for t in weights.columns})
+        out[name] = {'Final value': value.iloc[-1],
+                     'Trading costs paid': (prev * (r['gross'] - r['net'])).sum(),
+                     'Fund fees paid': (prev * (w_prev @ er) / 252).sum()}
+    months = pd.date_range(day0 + pd.offsets.MonthEnd(0), last + pd.offsets.MonthEnd(0), freq='ME')
+    out['T-bills'] = {'Final value': amount * (1 + rf_monthly.reindex(months).ffill()).prod(),
+                      'Trading costs paid': np.nan, 'Fund fees paid': np.nan}
+    df = pd.DataFrame(out)
+    df.loc['Gain'] = df.loc['Final value'] - amount
+    df.loc['Needed to keep up with inflation'] = amount * price_ratio
+    df.loc['Gain after inflation'] = df.loc['Final value'] - amount * price_ratio
+    rows = ['Final value', 'Gain', 'Needed to keep up with inflation', 'Gain after inflation',
+            'Trading costs paid', 'Fund fees paid']
+    return df.loc[rows], (price_ratio, c0, c1)
 
 
 def run(prices, rf_monthly, target, cost=COST, frequency='annual', start_year=2012):

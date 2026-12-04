@@ -24,6 +24,8 @@ PRESETS = {  # name: (QQQ, STIP, IAU) in %
     'More growth (QQQ 20%)': (20, 30, 5),
 }
 CUSTOM = 'Custom (set with the sliders)'
+AMOUNTS = list(range(1_000_000, 5_000_001, 500_000))   # amount invested, USD
+AMOUNT_DEFAULT = 5_000_000                              # the client's net worth (prospectus, section 1.1)
 
 # Prospectus results with the default settings (notebook run of 1 Dec 2026), used to check that the app reproduces them
 PROSPECTUS = {'CAGR': (0.0960, 4), 'Volatility': (0.0789, 4), 'Sharpe ratio': (0.99, 2),
@@ -47,6 +49,18 @@ def compute(spec, tips, gold, frequency, cost_bp, start_year):
     return R
 
 
+@st.cache_data(show_spinner=False)
+def compute_dollars(spec, tips, gold, frequency, cost_bp, start_year, amount):
+    prices, rf, cpi = get_data()
+    target, _ = E.build_weights(spec / 100, tips / 100, gold / 100)
+    return E.dollar_view(prices, rf, cpi, target, amount, cost=cost_bp / 10_000, frequency=frequency,
+                         start_year=start_year)
+
+
+def usd(v):
+    return '' if pd.isna(v) else f'-${-v:,.0f}' if v < 0 else f'${v:,.0f}'
+
+
 def fmt_table(df, pct_rows=(), pct_cols=(), dec=2):
     '''Percent for the listed rows or columns, 2 decimals otherwise.'''
     out = df.copy().astype(object)
@@ -63,6 +77,7 @@ def fmt_table(df, pct_rows=(), pct_cols=(), dec=2):
 # ---- Sidebar: assumptions ---------------------------------------------------------------------
 for k, v in DEFAULTS.items():
     st.session_state.setdefault(k, v)
+st.session_state.setdefault('amount', AMOUNT_DEFAULT)
 
 
 def apply_preset():
@@ -79,6 +94,7 @@ def sync_preset():
 def reset_all():
     for k, v in DEFAULTS.items():
         st.session_state[k] = v
+    st.session_state.amount = AMOUNT_DEFAULT
     st.session_state.preset_choice = list(PRESETS)[0]
 
 
@@ -96,6 +112,9 @@ cost_bp = st.sidebar.select_slider('Transaction cost (bp, one-way)', [0, 5, 10, 
 start_year = st.sidebar.selectbox('Start of the backtest', list(range(2012, 2023)), key='start',
                                   help='The backtest starts on the first trading day of the chosen year and '
                                        'ends on 30 Oct 2026, as in the notebook.')
+amount = st.sidebar.select_slider('Amount invested (USD)', AMOUNTS, key='amount',
+                                  format_func=lambda v: f'${v / 1e6:g} million')
+st.sidebar.caption('Percentage results do not depend on the amount invested; only the dollar values scale.')
 st.sidebar.markdown(f'[Source code on GitHub]({REPO})')
 
 target, core = E.build_weights(spec / 100, tips / 100, gold / 100)
@@ -181,6 +200,42 @@ st.markdown(
     f"**{mdd['Strategy']:.1%}** against {mdd['60/40']:.1%}. Beta against the S&P 500 is {beta_sp:.2f}, "
     f"{'below' if beta_sp < 1 else 'above'} the objective of 1, and against the 60/40 it is {beta_6040:.2f}: "
     f"when the 60/40 moves by 1%, the portfolio moves on average by about {beta_6040:.2f}%.")
+
+# ---- The investment in dollars ---------------------------------------------------------------
+D, (price_ratio, cpi0, cpi1) = compute_dollars(spec, tips, gold, E.FREQUENCIES[freq_label], cost_bp, start_year, amount)
+st.subheader('The investment in dollars')
+fv = D.loc['Final value']
+same_strategy = all(st.session_state[k] == DEFAULTS[k] for k in ('spec', 'tips', 'gold', 'freq', 'cost'))
+st.container(border=True).markdown(
+        f"If the client had invested **{usd(amount)}** at the close of {R['day0']:%d %b %Y} with "
+        f"{'the prospectus strategy' if same_strategy else 'these settings'}, on {R['last']:%d %b %Y} it would have been worth "
+        f"**{usd(fv['Strategy'])}**, against {usd(fv['60/40'])} with the 60/40, {usd(fv['S&P 500'])} with the "
+        f"S&P 500 and {usd(fv['T-bills'])} in T-bills. Prices rose {price_ratio - 1:.1%} over the period, so "
+        f"{usd(amount * price_ratio)} was needed just to keep the same purchasing power: after inflation the "
+        f"strategy gained **{usd(D.loc['Gain after inflation', 'Strategy'])}** in today's dollars. "
+        'This is a historical simulation, not a forecast.')
+m1, m2, m3 = st.columns(3)
+m1.metric('Final value', usd(fv['Strategy']), f"{fv['Strategy'] / amount - 1:+.1%} on the amount invested",
+          delta_color='off')
+m2.metric("Gain after inflation (today's dollars)", usd(D.loc['Gain after inflation', 'Strategy']),
+          f"{fv['Strategy'] / (amount * price_ratio) - 1:+.1%} in purchasing power", delta_color='off')
+costs = D.loc['Trading costs paid', 'Strategy'] + D.loc['Fund fees paid', 'Strategy']
+m3.metric('Fees and trading costs paid', usd(costs), f'{costs / amount:.2%} of the amount invested, in total',
+          delta_color='off')
+shown = pd.DataFrame({c: [usd(v) for v in D[c]] for c in D.columns}, index=D.index)
+shown.loc['Gain'] = [f"{usd(D.loc['Gain', c])} ({D.loc['Gain', c] / amount:+.1%})" for c in D.columns]
+shown.loc['Gain after inflation'] = [f"{usd(D.loc['Gain after inflation', c])} "
+                                     f"({D.loc['Final value', c] / (amount * price_ratio) - 1:+.1%})" for c in D.columns]
+shown.loc['Fund fees paid'] = [f'{usd(v)} (already in the returns)' if pd.notna(v) else '' for v in D.loc['Fund fees paid']]
+st.dataframe(shown, width='stretch')
+st.caption(f'In brackets: the gain as a share of the amount invested, and the gain after inflation as the growth in '
+           f'purchasing power. "Needed to keep up with inflation" = '
+           f'amount invested x the rise in consumer prices (CPI, {cpi0:%b %Y} - {cpi1:%b %Y}). Trading costs = '
+           f'{cost_bp} bp on every purchase and rebalancing, as in the backtest. Fund fees = the expense ratios in '
+           'Table 1 of the prospectus (IVV and AGG 0.03%) applied each day to the value of each position: they are '
+           'already deducted in the ETF prices used for every return in this app, so they are shown here only to '
+           'make them visible, not subtracted again. T-bills: 3-month Treasury bill rate (TB3MS), no costs. '
+           'Taxes are not included.')
 
 # ---- Weights and Chhabra's buckets -----------------------------------------------------------
 left, right = st.columns([3, 2])
